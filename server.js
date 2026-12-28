@@ -16,7 +16,7 @@ const mysql = require('mysql'); // sql변수 생성
 const connection = mysql.createConnection({
   host: 'mariadb',
   user:'root',
-  password:'1234',
+  password:'',
   database:'green'
 });
 
