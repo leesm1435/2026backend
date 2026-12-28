@@ -14,7 +14,7 @@ app.use(express.json());
 // 3. mysql DB정보 설정
 const mysql = require('mysql'); // sql변수 생성
 const connection = mysql.createConnection({
-  host: 'localhost',
+  host: 'mariadb',
   user:'root',
   password:'',
   database:'green'
