@@ -16,7 +16,7 @@ const mysql = require('mysql'); // sql변수 생성
 const connection = mysql.createConnection({
   host: 'green',
   user:'root',
-  password:'',
+  password:'1234',
   database:'green'
 });
 
