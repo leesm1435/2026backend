@@ -13,6 +13,8 @@ if (!SECRET_KEY) {
   console.error('환경변수 SECRET_KEY가 설정되지 않았습니다. .env 파일을 확인하세요.');
   process.exit(1);
 }
+console.log('SECRET_KEY 확인:', !!process.env.SECRET_KEY);
+console.log('DB_HOST 확인:', process.env.DB_HOST);
 
 // 2. 다른 시스템과 통신을 임시허용(교차출처공유)
 const cors = require('cors'); // 특정 출처 주소에 요청한 내용을 허용해주기 위함.
