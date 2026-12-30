@@ -1,666 +1,1762 @@
-// 0. 환경변수(.env) 로드
-require('dotenv').config();
+const express = require('express');
+const mysql = require('mysql');
+const cors = require('cors');
+const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
 
-// 1. express 서버 설정
-const express = require('express'); // express 기본 라우팅
-const app = express(); // express객체 생성
-const port = process.env.PORT || 9070; // backend 기본 포트번호 설정
-const bcrypt = require('bcrypt'); //해시 암호화
-const jwt = require('jsonwebtoken'); // 인증시 토큰 생성을 위함
-const SECRET_KEY = process.env.SECRET_KEY; //JWT 서명시 사용할 비밀 키
+const app = express();
+const port = 9070;
+const SECRET_KEY = 'test';
 
-if (!SECRET_KEY) {
-  console.error('환경변수 SECRET_KEY가 설정되지 않았습니다. .env 파일을 확인하세요.');
-  process.exit(1);
-}
-console.log('SECRET_KEY 확인:', !!process.env.SECRET_KEY);
-console.log('DB_HOST 확인:', process.env.DB_HOST);
+// ==================================================
+// 기본 설정
+// ==================================================
 
-// 2. 다른 시스템과 통신을 임시허용(교차출처공유)
-const cors = require('cors'); // 특정 출처 주소에 요청한 내용을 허용해주기 위함.
 app.use(cors());
 app.use(express.json());
 
-// 3. mysql DB정보 설정
-const mysql = require('mysql'); // sql변수 생성
 const connection = mysql.createConnection({
-  host: process.env.DB_HOST,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME
+  host: 'database',
+  user: 'root',
+  password: '1234',
+  database: 'cgv'
 });
 
-// 4. DB접속시 에러가 나는 경우와 접속 성공시 메세지 띄우기
 connection.connect((err) => {
-  if(err) {
+  if (err) {
     console.log('MYSQL 연결 실패 : ', err);
     return;
   }
+
   console.log('MYSQL DB 연결 성공');
 });
 
-// 5. npm run dev명령어 실행시 콘솔모드에 내용 출력하기
-app.listen(port, () => {
-  console.log('Listening...'); // 백엔드 서버 동작중....
-});
+// ==================================================
+// 메인
+// ==================================================
 
-// localhost:9070
-// 방법1. app
-//  1) GET 조회하기 app.get 
 app.get('/', (req, res) => {
-  res.json('Executed from Backend');
+  res.json('Excused from backend');
 });
 
-// 주소창에 localhost:9070/goods
-app.get('/goods', (req, res) => {
-  connection.query('select * from goods order by g_code desc', (err, results) => {
-    if(err) {
-      console.log('쿼리문 오류 : ', err);
-      res.status(500).json({err: 'DB 쿼리 오류'});
-      return;
-    }
-    // 성공이면
-    res.json(results); //json데이터 출력
-  });
-});
+// ==================================================
+// 공지사항
+// ==================================================
 
-//UPDATE 해당 자료 code값을 조회하여 프론트에 출력하기
-app.get(`/goods/:g_code`, (req, res) => {
-  // 해당 코드값을 변수에 담는다.
-  const g_code = req.params.g_code;
-  // g_code에 해당하는 데이터를 조회
+// 공지사항 목록
+app.get('/notice', (req, res) => {
   connection.query(
-    'select * from goods where g_code = ?',
-    [g_code],
-    (err, results) => {
-      
-      if(err) {
-        console.log('조회 오류 : ',err);
-        res.status(500).json({err: '상품 조회 실패'});
-        return;
+    'SELECT * FROM notice ORDER BY n_no DESC',
+    (err, result) => {
+      if (err) {
+        console.log('공지사항 조회 오류 : ', err);
+        return res.status(500).json({
+          err: 'DB 쿼리 오류'
+        });
       }
 
-      // 데이터 조회한 결과값이 없다면 
-      if(results.length === 0) {
-        res.status(404).json({error: '해당 자료가 존재하지 않습니다.'});
-        return;
-      }
-      // 데이터가 존재하는 경우
-      res.json(results[0]); // 하나만 반환
+      res.json(result);
+    }
+  );
+});
+
+// 공지사항 등록
+app.post('/notice', (req, res) => {
+  const { n_title, n_content } = req.body;
+
+  if (!n_title || !n_content) {
+    return res.status(400).json({
+      error: '필수 입력 항목이 누락되었습니다. 다시 확인하세요.'
     });
-}); 
-
-app.get('/bookstore', (req, res) => {
-  connection.query('select * from book_store', (err, results) => {
-    if(err) {
-      console.log('쿼리문 오류 : ', err);
-      res.status(500).json({err: 'DB 쿼리 오류'});
-      return;
-    }
-    res.json(results);
-  });
-});
-
-// bookstore 수정 페이지 데이터 불러오기
-app.get(`/bookstore/:CODE`, (req, res) => {
-  const CODE = req.params.CODE;
+  }
 
   connection.query(
-    `SELECT * FROM book_store WHERE CODE = ?`,
-    [CODE],
+    'INSERT INTO notice (n_title, n_content) VALUES (?, ?)',
+    [n_title, n_content],
     (err, results) => {
-      if(err) {
-        console.log('조회 오류 : ',err);
-        res.status(500).json({err: '조회 실패'});
-        return;
+      if (err) {
+        console.log('공지사항 등록 오류 : ', err);
+        return res.status(500).json({
+          err: 'DB 쿼리 오류'
+        });
       }
 
-      if(results.length === 0) {
-        res.status(404).json({error: '해당 자료가 존재하지 않습니다.'});
-        return;
-      }
-      res.json(results[0]);
-    }
-  )
-});
-
-app.get('/fruits', (req, res) => {
-  connection.query('select * from fruits order by num desc', (err, results) => {
-    if(err) {
-      console.log('쿼리문 오류 : ', err);
-      res.status(500).json({err: 'DB 쿼리 오류'});
-      return;
-    }
-    res.json(results);
-  });
-});
-
-// fnuits 테이블 수정 페이지 데이터 불러오기
-app.get(`/fruits/:num`, (req, res) => {
-  const num = req.params.num;
-
-  connection.query(
-    `SELECT * FROM fruits WHERE num = ?`,
-    [num],
-    (err, results) => {
-      if(err) {
-        console.log('조회 오류 : ',err);
-        res.status(500).json({err: '조회 실패'});
-        return;
-      }
-      if(results.length === 0) {
-        res.status(404).json({error: '해당 자료가 존재하지 않습니다.'});
-        return;
-      }
-      res.json(results[0]);
-    }
-  )
-})
-
-app.get('/noodle', (req, res) => {
-  connection.query('select * from noodle', (err, results) => {
-    if(err) {
-      console.log('쿼리문 오류 : ', err);
-      res.status(500).json({err: 'DB 쿼리 오류'});
-      return;
-    }
-    res.json(results);
-  });
-});
-
-app.get(`/noodle/:num`, (req, res) => {
-  const num = req.params.num;
-
-  connection.query(
-    `SELECT * FROM noodle WHERE num = ?`,
-    [num],
-    (err, results) => {
-      if(err) {
-        console.log('조회 오류 : ',err);
-        res.status(500).json({err: '조회 실패'});
-        return;
-      }
-      if(results.length === 0) {
-        res.status(404).json({error: '해당 자료가 존재하지 않습니다.'});
-        return;
-      }
-      res.json(results[0]);
-    }
-  )
-})
-
-// 회원 수 조회
-app.get('/login', (req, res) => {
-  connection.query(
-    'SELECT COUNT(*) AS count FROM users', // -- 여기
-    (err, results) => {
-      if(err) {
-        console.log('쿼리문 오류 : ', err);
-        return res.status(500).json({err: 'DB 쿼리 오류'});
-      }
-      res.json({count: results[0].count}); // -- 여기
+      res.json({
+        success: true,
+        insertId: results.insertId
+      });
     }
   );
 });
 
-// 회원 수 조회2
-app.get('/login2', (req, res) => {
-  connection.query(
-    'SELECT COUNT(*) AS count FROM users2', // -- 여기
-    (err, results) => {
-      if(err) {
-        console.log('쿼리문 오류 : ', err);
-        return res.status(500).json({err: 'DB 쿼리 오류'});
-      }
-      res.json({count: results[0].count}); // -- 여기
-    }
-  );
-});
-
-// 2) POST 입력하기 INSERT INTO ~
-// app.post
-// 1. goods 상품 등록하기
-app.post('/goods', (req, res) => {
-  const {g_code, g_name, g_cost} = req.body;
-
-  // 데이터 유효성 검사
-  if(!g_code || !g_name || g_cost === '' || g_cost == null) {
-    return res.status(400).json({error : '필수 항목이 누락되었습니다. 다시 확인하세요.'})
-  }
+// 공지사항 삭제
+app.delete('/notice/:n_no', (req, res) => {
+  const { n_no } = req.params;
 
   connection.query(
-    `insert into goods (g_code, g_name, g_cost) values (?, ?, ?)`,
-    [g_code, g_name, g_cost],
-    (err, results) => {
-      if(err) {
-        console.log('쿼리문 오류 : ', err);
-        res.status(500).json({err: 'DB 쿼리 오류'});
-        return;
-      }
-      res.json({success:true, insertId:results.insertId});
-    }
-  )
-})
-
-// bookstore 상품 등록하기
-app.post('/bookstore', (req, res) => {
-  const {NAME, AREA1, AREA2, AREA3, BOOK_CNT, OWNER_NM, TEL_NUM} = req.body;
-
-  if(!NAME || !AREA1 || !AREA2 || !AREA3 || BOOK_CNT === '' || BOOK_CNT == null || !OWNER_NM || !TEL_NUM) {
-    return res.status(400).json({error: '필수 항목이 누락되었습니다.'});
-  }
-  connection.query(
-    `insert into book_store (NAME, AREA1, AREA2, AREA3, BOOK_CNT, OWNER_NM, TEL_NUM) values (?, ?, ?, ?, ?, ?, ?)`,
-    [NAME, AREA1, AREA2, AREA3, BOOK_CNT, OWNER_NM, TEL_NUM],
-    (err, results) => {
-      if(err) {
-        console.log('쿼리문 오류 : ', err);
-        res.status(500).json({err: 'DB 쿼리 오류'});
-        return;
-      }
-      res.json({success:true, insertId:results.insertId});
-    }
-  )
-});
-
-// fruits 상품 등록하기
-app.post('/fruits' , (req, res) => {
-  const {name, price, color, country} = req.body;
-
-  if(!name || price === '' || price == null || !color || !country) {
-    return res.status(400).json({error : '필수 항목이 누락되었습니다.'});
-  }
-
-  connection.query(
-    `INSERT INTO fruits (name, price, color, country) VALUES (?, ?, ?, ?)`,
-    [name, price, color, country],
-    (err, results) => {
-      if(err) {
-        console.log('쿼리문 오류 : ', err);
-        res.status(500).json({err: 'DB 쿼리 오류'});
-        return;
-      }
-      res.json({success:true, insertId:results.insertId});
-    }
-  )
-});
-
-
-app.post('/noodle', (req, res) => {
-  const {name, company, kind, price, e_date} = req.body;
-
-  if(!name || price === '' || price == null || !company || !kind || !e_date) {
-    return res.status(400).json({error: '필수 항목이 누락되었습니다.'});
-  }
-
-  connection.query(
-    `INSERT INTO noodle (name, company, kind, price, e_date) VALUES (?, ?, ?, ?, ?)`,
-    [name, company, kind, price, e_date],
-    (err, results) => {
-      if(err) {
-        console.log('쿼리문 오류 : ', err);
-        res.status(500).json({err: 'DB 쿼리 오류'});
-        return;
-      }
-
-      res.json({success: true, insertId: results.insertId});
-    }
-  )
-});
-
-
-
-// 3) DELETE 삭제하기 DELETE FROM ~
-// app.delete
-// goods 상품 삭제하기 - 삭제는 상품코드(g_code)를 기준으로 삭제합니다.
-// 1.해당 코드번호를 받는다
-app.delete('/goods/:g_code', (req, res) => {
-
-  // 2. URL에서 g_code 값 가져오기
-  const g_code = req.params.g_code;
-
-  // 3. MySQL 데이터 삭제 쿼리
-  connection.query(
-    'DELETE FROM goods WHERE g_code = ?',
-    [g_code],
+    'DELETE FROM notice WHERE n_no = ?',
+    [n_no],
     (err, result) => {
-
-      // 4. 삭제 실패시
-      if(err) {
-        console.log('삭제 오류 : ', err);
-        res.status(500).json({err: '상품 삭제 실패'});
-        return;
+      if (err) {
+        console.log('공지사항 삭제 오류 : ', err);
+        return res.status(500).json({
+          err: '공지사항 삭제 실패'
+        });
       }
-      // 5. 삭제 성공시
-      res.json({success:true});
+
+      res.json({
+        success: true
+      });
     }
   );
 });
 
-app.delete('/bookstore/:CODE', (req, res) => {
-
-  // 2. URL에서 CODE 값 가져오기
-  const CODE = req.params.CODE;
-
-  // 3. MySQL 데이터 삭제 쿼리
-  connection.query(
-    'DELETE FROM book_store WHERE CODE = ?',
-    [CODE],
-    (err, result) => {
-
-      // 4. 삭제 실패시
-      if(err) {
-        console.log('삭제 오류 : ', err);
-        res.status(500).json({err: '상품 삭제 실패'});
-        return;
-      }
-      // 5. 삭제 성공시
-      res.json({success:true});
-    }
-  );
-});
-
-app.delete('/fruits/:num', (req, res) => {
-  const num = req.params.num;
-  connection.query(
-    'delete from fruits where num = ?',
-    [num],
-    (err, result) => {
-      if(err) {
-        console.log('삭제 오류 : ', err);
-        res.status(500).json({err: '상품 삭제 실패'});
-        return; 
-      }
-      res.json({success:true});
-    }
-  );
-});
-
-
-app.delete('/noodle/:num', (req, res) => {
-  const num = req.params.num;
-  connection.query(
-    'delete from noodle where num = ?',
-    [num],
-    (err, result) => {
-      if(err) {
-        console.log('삭제 오류 : ', err);
-        res.status(500).json({err: '상품 삭제 실패'});
-        return;
-      }
-      res.json({success:true});
-    } 
-  );
-});
-
-// 4) PUT 수정하기 UPDATE ~
-// app.put 
-// goods 상품 수정
-app.put('/goods/:g_code', (req, res) => {
-  const g_code = req.params.g_code;
-  const {g_name, g_cost} = req.body;
-
-  if(!g_name || g_cost === '' || g_cost == null) {
-    return res.status(400).json({error: '필수 항목이 누락되었습니다.'});
-  }
+// 공지사항 수정
+app.put('/notice/:n_no', (req, res) => {
+  const { n_no } = req.params;
+  const { n_title, n_content } = req.body;
 
   connection.query(
-    `UPDATE goods SET g_name = ?, g_cost = ? WHERE g_code = ?`,
-    [g_name, g_cost, g_code],
-    (err, result) => {
-      if(err) {
-        console.log('수정 오류 :', err);
-        res.status(500).json({error : '상품 수정 실패'});
-        return;
-      }
-
-      res.json({success:true});
-    }
-  );
-});
-
-// bookstore 수정하기
-app.put('/bookstore/:CODE', (req, res) => {
-  const CODE = req.params.CODE;
-  const {NAME, AREA1, AREA2, AREA3, BOOK_CNT, OWNER_NM, TEL_NUM} =req.body;
-
-  if(!NAME || !AREA1 || !AREA2 || !AREA3 || BOOK_CNT === '' || BOOK_CNT == null || !OWNER_NM || !TEL_NUM) {
-    return res.status(400).json({error: '필수 항목이 누락되었습니다.'});
-  }
-
-  connection.query(
-    `UPDATE book_store SET NAME = ?, AREA1 = ?, AREA2 = ?, AREA3 = ?, BOOK_CNT = ?, OWNER_NM = ?, TEL_NUM = ? WHERE CODE = ?`,
-    [NAME, AREA1, AREA2, AREA3, BOOK_CNT, OWNER_NM, TEL_NUM, CODE],
-    (err, results) => {
-      if(err) {
-        console.log('수정 오류 : ', err);
-        res.status(500).json({error : '수정 실패'});
-        return;
-      }
-      res.json({success:true});
-    }
-  )
-});
-
-// fruits 수정하기
-app.put('/fruits/:num', (req, res) => {
-  const num = req.params.num;
-  const {name, price, color, country} = req.body;
-
-  if(!name || price === '' || price == null || !color || !country) {
-    return res.status(400).json({error: '필수 항목이 누락되었습니다.'});
-  }
-
-  connection.query(
-    `UPDATE fruits SET name = ?, price = ?, color = ?, country = ?,reg_date = NOW() WHERE num = ?`,
-    [name, price, color, country, num],
-    (err, results) => {
-      if(err) {
-        console.log('수정 오류 : ', err);
-        res.status(500).json({error : '수정 실패'});
-        return;
-      }      
-      res.json({success:true});
-    }
-  )
-})
-
-// noodle 수정하기
-app.put('/noodle/:num', (req, res) => {
-  const num = req.params.num;
-  const {name, company, kind, price, e_date} = req.body;
-
-  if(!name || !company || !kind || price === '' || price == null || !e_date) {
-    return res.status(400).json({error: '필수 항목이 누락되었습니다.'});
-  }
-
-  connection.query(
-    `UPDATE noodle SET name = ?, company = ?, kind = ?, price = ?, e_date = ? WHERE num = ?`,
-    [name, company, kind, price, e_date, num],
-    (err, result) => {
-      if(err) {
-        console.log('수정 오류 : ', err);
-        res.status(500).json({error: '수정 실패'});
-        return;
-      }
-      if(result.affectedRows === 0) {
-        return res.status(404).json({error: '해당 자료가 존재하지 않습니다.'});
-      }
-      res.json({success: true});
-    }
-  );
-});
-
-// 회원가입 처리
-app.post('/register', async(req, res) => {
-  const {username, password} = req.body; // 프론트엔드에서 념겨준 id, password 받기위한 변수
-
-  const hash = await bcrypt.hash(password, 10); //패스워드 hash암호화 시켜서 다시 저장
-
-  // db에 데이터 입력을 위한 쿼리문 작성
-  connection.query(
-    'INSERT INTO users (username, password) values (?, ?)',
-    [username, hash],
+    'UPDATE notice SET n_title = ?, n_content = ? WHERE n_no = ?',
+    [n_title, n_content, n_no],
     (err) => {
-      // 실패시
-      if(err) {
-        if(err.code == 'ER_DUP_ENTRY'){
-          return res.status(400).json({error : '이미 존재하는 아이디입니다.'});
-        }
-        return res.status(500).json({err : '회원가입 실패'});
+      if (err) {
+        console.log('공지사항 수정 오류 : ', err);
+        return res.status(500).json({
+          error: '공지사항 수정 실패'
+        });
       }
-      // 성공시
-      res.json({success:true});
+
+      res.json({
+        success: true
+      });
     }
-  )
+  );
 });
 
-//로그인 처리
-app.post('/login', (req, res) => {
-  //프론트에서 넘겨받은 body값 변수에 각각 저장
-  const {username, password} = req.body;
+// 공지사항 상세 조회 및 조회수 증가
+app.get('/notice/:n_no', (req, res) => {
+  const { n_no } = req.params;
 
-  // 필수값 유효성 검사
-  if(!username || !username.trim() || !password || !password.trim()) {
-    return res.status(400).json({error : '아이디와 비밀번호를 모두 입력해 주세요.'});
-  }
-
-  // sql쿼리문을 작성하여 데이터가 일치하는지 조회
   connection.query(
-    `SELECT * FROM users WHERE username = ?`,
-    [username.trim()],
-    async(err, result) => {
-      // 일치하는 자료가 없는 경우
-      if(err||result.length===0) {
-        return res.status(401).json({error : '아이디 또는 비밀번호가 틀렸습니다.'});
+    'UPDATE notice SET n_hit = n_hit + 1 WHERE n_no = ?',
+    [n_no],
+    (err, results) => {
+      if (err) {
+        console.log('조회수 증가 오류 : ', err);
+        return res.status(500).json({
+          err: '조회수 증가 오류'
+        });
+      }
+
+      if (results.affectedRows === 0) {
+        return res.status(404).json({
+          err: '공지사항을 찾을 수 없습니다.'
+        });
+      }
+
+      connection.query(
+        'SELECT * FROM notice WHERE n_no = ?',
+        [n_no],
+        (err, data) => {
+          if (err) {
+            console.log('공지사항 상세 조회 오류 : ', err);
+            return res.status(500).json({
+              err: '공지사항 상세 조회 오류'
+            });
+          }
+
+          res.json(data[0]);
+        }
+      );
+    }
+  );
+});
+
+// ==================================================
+// 매점
+// ==================================================
+
+app.get('/store', (req, res) => {
+  connection.query(
+    'SELECT * FROM store',
+    (err, result) => {
+      if (err) {
+        console.log('매점 조회 오류 : ', err);
+        return res.status(500).json({
+          err: 'DB 쿼리 오류'
+        });
+      }
+
+      res.json(result);
+    }
+  );
+});
+
+// ==================================================
+// 관리자
+// ==================================================
+
+// 관리자 로그인
+app.post('/adminlogin', (req, res) => {
+  const { id, password } = req.body;
+
+  connection.query(
+    'SELECT * FROM admin WHERE id = ?',
+    [id],
+    async (err, result) => {
+      if (err) {
+        console.log('관리자 로그인 오류 : ', err);
+        return res.status(500).json({
+          error: '서버 오류'
+        });
+      }
+
+      if (result.length === 0) {
+        return res.status(401).json({
+          error: '사원번호 또는 비밀번호가 틀렸습니다.'
+        });
       }
 
       try {
-        const user = result[0]; // 조회된 첫번째 데이터
-        const isMatch = await bcrypt.compare(password, user.password);
+        const admin = result[0];
 
-        if(!isMatch) {
-          return res.status(401).json({error : '아이디 또는 비밀번호가 틀립니다.'});
+        const isMatch = await bcrypt.compare(
+          password,
+          admin.password
+        );
+
+        if (!isMatch) {
+          return res.status(401).json({
+            error: '사원번호 또는 비밀번호가 틀립니다.'
+          });
         }
 
-        // 위 과정에서 id와 pw가 일치하면 토큰을 생성 (1시간)
-        const token = jwt.sign({id:user.id, username:username.trim()},
-          SECRET_KEY, {expiresIn:'1h'});
+        const token = jwt.sign(
+          {
+            no: admin.no,
+            id: admin.id
+          },
+          SECRET_KEY,
+          {
+            expiresIn: '1h'
+          }
+        );
 
-        res.json({token});
-      } catch(error) {
-        console.log('로그인 처리 오류 : ', error);
-        return res.status(500).json({error : '서버 오류가 발생하였습니다.'});
+        res.json({
+          token,
+          name: admin.name
+        });
+      } catch (error) {
+        console.log('관리자 비밀번호 확인 오류 : ', error);
+        res.status(500).json({
+          error: '로그인 처리 중 오류가 발생했습니다.'
+        });
       }
     }
   );
 });
 
-// 회원가입2 처리
-app.post('/register2', async(req, res) => {
-  const {username, password, tel, email} = req.body;
-  // 유효성검사
-  if(!username || !username.trim() || !password || !password.trim() || !tel || !email) {
-    return res.status(400).json({error : '모든 필수 항목을 입력해 주세요.'});
+// 관리자 회원가입
+app.post('/adminrequest', async (req, res) => {
+  const { id, name, password } = req.body;
+
+  if (!id || !name || !password) {
+    return res.status(400).json({
+      error: '필수 입력값을 확인해주세요.'
+    });
   }
 
-  // 성공시
   try {
-    const hash = await bcrypt.hash(password, 10); // 패스워드를 hash 암호화함.
+    const hash = await bcrypt.hash(password, 10);
 
     connection.query(
-      `INSERT INTO users2 (username, password, tel, email) VALUES (?, ?, ?, ?)`,
-      [username.trim(), hash, tel, email],
+      'INSERT INTO admin (id, name, password) VALUES (?, ?, ?)',
+      [id, name, hash],
       (err) => {
-        if(err) {
-          if(err.code === 'ER_DUP_ENTRY') {
-            return res.status(400).json({error : '이미 존재하는 아이디입니다.'});
+        if (err) {
+          if (err.code === 'ER_DUP_ENTRY') {
+            return res.status(400).json({
+              error: '이미 인증된 사원번호 입니다.'
+            });
           }
-          return res.status(500).json({error : '회원가입 실패'});
+
+          console.log('관리자 회원가입 오류 : ', err);
+          return res.status(500).json({
+            error: '요청 실패'
+          });
         }
-        res.json({success:true});
+
+        res.json({
+          success: true
+        });
       }
-    )
+    );
+  } catch (error) {
+    console.log('관리자 비밀번호 암호화 오류 : ', error);
+    res.status(500).json({
+      error: '회원가입 처리 실패'
+    });
+  }
+});
+
+// ==================================================
+// 회원가입 및 로그인
+// ==================================================
+
+// 회원가입
+app.post('/register', async (req, res) => {
+  const {
+    user_id,
+    username,
+    password,
+    email,
+    phone,
+    user_bd
+  } = req.body;
+
+  if (
+    !user_id ||
+    !username ||
+    !password ||
+    !email ||
+    !phone ||
+    !user_bd
+  ) {
+    return res.status(400).json({
+      error: '필수 입력값을 확인해주세요.'
+    });
   }
 
-  // 실패시
-  catch(error){
-    console.log('비밀번호 해시 오류 : ', error);
-    return res.status(500).json({error : '서버 오류가 발생하였습니다.'});
+  try {
+    const hash = await bcrypt.hash(password, 10);
+
+    connection.query(
+      `INSERT INTO user
+      (user_id, username, password, email, phone, user_bd)
+      VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        user_id,
+        username,
+        hash,
+        email,
+        phone,
+        user_bd
+      ],
+      (err) => {
+        if (err) {
+          if (err.code === 'ER_DUP_ENTRY') {
+            return res.status(400).json({
+              error: '이미 존재하는 아이디입니다.'
+            });
+          }
+
+          console.log('회원가입 오류 : ', err);
+          return res.status(500).json({
+            error: '회원가입 실패했습니다.'
+          });
+        }
+
+        res.json({
+          success: true
+        });
+      }
+    );
+  } catch (error) {
+    console.log('회원가입 암호화 오류 : ', error);
+    res.status(500).json({
+      error: '회원가입 처리 실패'
+    });
   }
-})
+});
 
-// 로그인2 처리
-app.post('/login2', (req, res) => {
-  const {username, password} = req.body;
+// 로그인
+app.post('/login', (req, res) => {
+  const { user_id, password } = req.body;
 
-  // 필수값 유효성 검사
-  if(!username || !username.trim() || !password || !password.trim()) {
-    return res.status(400).json({error : '아이디와 비밀번호를 모두 입력해 주세요.'});
+  if (!user_id || !password) {
+    return res.status(400).json({
+      error: '아이디와 비밀번호를 입력해주세요.'
+    });
   }
 
   connection.query(
-    `SELECT * FROM users2 WHERE username = ?`,
-    [username.trim()],
-    async(err, result) => {
-      if(err||result.length===0) {
-        return res.status(401).json({error : '아이디 또는 비밀번호가 틀렸습니다.'});
+    'SELECT * FROM user WHERE user_id = ?',
+    [user_id],
+    async (err, result) => {
+      if (err) {
+        console.log('로그인 DB 오류 : ', err);
+        return res.status(500).json({
+          error: '로그인 처리 중 오류가 발생했습니다.'
+        });
+      }
+
+      if (result.length === 0) {
+        return res.status(401).json({
+          error: '아이디 또는 비밀번호가 틀렸습니다.'
+        });
       }
 
       try {
-        const user = result[0]; // 존재하는 데이터 담기
-        const isMatch = await bcrypt.compare(password, user.password);
+        const user = result[0];
 
-        if(!isMatch) {
-          return res.status(401).json({error : '아이디 또는 비밀번호가 틀립니다.'});
+        const isMatch = await bcrypt.compare(
+          password,
+          user.password
+        );
+
+        if (!isMatch) {
+          return res.status(401).json({
+            error: '아이디 또는 비밀번호가 틀렸습니다.'
+          });
         }
 
-        const token = jwt.sign({id:user.id, username:username.trim()},
-          SECRET_KEY, {expiresIn: '1h'});
+        const token = jwt.sign(
+          {
+            user_id: user.user_id
+          },
+          SECRET_KEY,
+          {
+            expiresIn: '1h'
+          }
+        );
 
-        res.json({token});
-      } catch(error) {
-        console.log('로그인2 처리 오류 : ', error);
-        return res.status(500).json({error : '서버 오류가 발생하였습니다.'});
+        res.json({
+          success: true,
+          token,
+          user_id: user.user_id
+        });
+      } catch (error) {
+        console.log('로그인 처리 오류 : ', error);
+        res.status(500).json({
+          error: '로그인 처리 실패'
+        });
       }
     }
-  )
+  );
+});
+
+// ==================================================
+// 예매 페이지 API
+// ==================================================
+
+// 1. 영화 목록 조회
+app.get('/movies', (req, res) => {
+  const sql = `
+    SELECT
+      no,
+      movie_title,
+      movie_poster,
+      movie_status,
+      movie_rating,
+      movie_runtime,
+      movie_release
+    FROM movie
+    ORDER BY no
+  `;
+
+  connection.query(sql, (err, result) => {
+    if (err) {
+      console.log('영화 목록 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '영화 목록 조회 실패'
+      });
+    }
+
+    res.json(result);
+  });
+});
+
+// 영화 상세 정보 조회
+app.get('/movie/:no', (req, res) => {
+  const { no } = req.params
+
+  const sql = `
+    SELECT *
+    FROM movie
+    WHERE no = ?
+  `
+
+  connection.query(sql, [no], (err, result) => {
+    if (err) {
+      console.error('영화 상세 정보 조회 오류:', err)
+      return res.status(500).json({
+        message: '영화 정보 조회 실패'
+      })
+    }
+
+    if (result.length === 0) {
+      return res.status(404).json({
+        message: '해당 영화가 없습니다.'
+      })
+    }
+
+    res.json(result[0])
+  })
 })
 
 
+// 2. 지역 목록 조회
+app.get('/regions', (req, res) => {
+  const sql = `
+    SELECT
+      region_no,
+      region_name
+    FROM region
+    ORDER BY region_no
+  `;
 
-app.post('/api/question', (req, res) => {
-  const {name, phone, email, content} = req.body;
+  connection.query(sql, (err, result) => {
+    if (err) {
+      console.log('지역 목록 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '지역 목록 조회 실패'
+      });
+    }
 
-  if(!name || !phone || !email || !content) {
-    return res.status(400).json({error : '필수 항목이 누락되었습니다.'});
+    res.json(result);
+  });
+});
+
+
+// 3. 선택한 지역의 극장 목록 조회
+app.get('/theaters/:region_no', (req, res) => {
+  const { region_no } = req.params;
+
+  const sql = `
+    SELECT
+      theater_no,
+      region_no,
+      theater_name,
+      theater_address,
+      theater_tel
+    FROM theater
+    WHERE region_no = ?
+    ORDER BY theater_no
+  `;
+
+  connection.query(sql, [region_no], (err, result) => {
+    if (err) {
+      console.log('극장 목록 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '극장 목록 조회 실패'
+      });
+    }
+
+    res.json(result);
+  });
+});
+
+// 4. 선택한 극장의 상영관 목록 조회
+app.get('/auditoriums/:theater_no', (req, res) => {
+  const { theater_no } = req.params;
+
+  const sql = `
+    SELECT
+      auditorium_no,
+      theater_no,
+      auditorium_name,
+      auditorium_type
+    FROM auditorium
+    WHERE theater_no = ?
+    ORDER BY auditorium_no
+  `;
+
+  connection.query(sql, [theater_no], (err, result) => {
+    if (err) {
+      console.log('상영관 목록 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '상영관 목록 조회 실패'
+      });
+    }
+
+    res.json(result);
+  });
+});
+
+// 5. 영화와 상영관의 상영 일정 조회
+app.get('/screenings', (req, res) => {
+  const { movie_no, auditorium_no } = req.query;
+
+  if (!movie_no || !auditorium_no) {
+    return res.status(400).json({
+      message: '영화와 상영관을 선택해주세요.'
+    });
+  }
+
+  const sql = `
+    SELECT
+      screening_no,
+      auditorium_no,
+      movie_no,
+      DATE_FORMAT(screening_date, '%Y-%m-%d') AS screening_date,
+      TIME_FORMAT(screening_time, '%H:%i:%s') AS screening_time
+    FROM screening
+    WHERE movie_no = ?
+      AND auditorium_no = ?
+    ORDER BY screening_date, screening_time
+  `;
+
+  connection.query(
+    sql,
+    [movie_no, auditorium_no],
+    (err, result) => {
+      if (err) {
+        console.log('상영 일정 조회 오류 : ', err);
+        return res.status(500).json({
+          message: '상영 일정 조회 실패'
+        });
+      }
+
+      res.json(result);
+    }
+  );
+});
+
+// ==================================================
+// 예매 등록
+// ==================================================
+
+app.post('/bookings', (req, res) => {
+  const {
+    screening_no,
+    booking_date,
+    people_count,
+    seat_no,
+    user_id
+  } = req.body;
+
+  if (
+    !screening_no ||
+    !booking_date ||
+    !people_count ||
+    !seat_no ||
+    !user_id
+  ) {
+    return res.status(400).json({
+      message: '예매에 필요한 정보가 누락되었습니다.'
+    });
+  }
+
+  const selectedSeats = String(seat_no)
+    .split(',')
+    .map((seat) => seat.trim())
+    .filter(Boolean);
+
+  const uniqueSeats = [...new Set(selectedSeats)];
+
+  if (
+    uniqueSeats.length !== selectedSeats.length ||
+    uniqueSeats.length !== Number(people_count) ||
+    uniqueSeats.some((seat) => !/^[A-H][1-9]$/.test(seat))
+  ) {
+    return res.status(400).json({
+      message: '선택한 좌석 정보를 확인해주세요.'
+    });
+  }
+
+  // 상영 일정 확인
+  const screeningSql = `
+    SELECT screening_no, screening_date
+    FROM screening
+    WHERE screening_no = ?
+      AND screening_date = ?
+  `;
+
+  connection.query(
+    screeningSql,
+    [screening_no, booking_date],
+    (err, screeningResult) => {
+      if (err) {
+        console.log('상영 일정 확인 오류 : ', err);
+        return res.status(500).json({
+          message: '상영 일정 확인 실패'
+        });
+      }
+
+      if (screeningResult.length === 0) {
+        return res.status(404).json({
+          message: '해당 상영 일정을 찾을 수 없습니다.'
+        });
+      }
+
+      // 기존 예매 좌석 확인
+      const bookingSql = `
+        SELECT seat_no
+        FROM booking
+        WHERE screening_no = ?
+      `;
+
+      connection.query(
+        bookingSql,
+        [screening_no],
+        (err, bookingResult) => {
+          if (err) {
+            console.log('기존 예매 조회 오류 : ', err);
+            return res.status(500).json({
+              message: '기존 예매 조회 실패'
+            });
+          }
+
+          const reservedSeats = bookingResult.flatMap((item) =>
+            String(item.seat_no)
+              .split(',')
+              .map((seat) => seat.trim())
+          );
+
+          const duplicatedSeats = uniqueSeats.filter((seat) =>
+            reservedSeats.includes(seat)
+          );
+
+          if (duplicatedSeats.length > 0) {
+            return res.status(409).json({
+              message: `이미 예약된 좌석입니다: ${duplicatedSeats.join(', ')}`
+            });
+          }
+
+          // 예매 저장
+          // ticket_no는 기존 DB 자동 생성 설정을 사용
+          const insertSql = `
+            INSERT INTO booking (
+              screening_no,
+              booking_date,
+              people_count,
+              seat_no,
+              user_id
+            )
+            VALUES (?, ?, ?, ?, ?)
+          `;
+
+          connection.query(
+            insertSql,
+            [
+              screening_no,
+              booking_date,
+              people_count,
+              uniqueSeats.join(','),
+              user_id
+            ],
+            (err, result) => {
+              if (err) {
+                console.log('예매 저장 오류 : ', err);
+                return res.status(500).json({
+                  message: '예매 정보 저장 실패'
+                });
+              }
+
+              // 저장된 예매의 티켓번호 조회
+              connection.query(
+                `SELECT ticket_no
+                 FROM booking
+                 WHERE booking_no = ?`,
+                [result.insertId],
+                (ticketErr, ticketResult) => {
+                  if (ticketErr) {
+                    console.log('티켓번호 조회 오류 : ', ticketErr);
+                    return res.status(500).json({
+                      message: '예매는 저장되었지만 티켓번호 조회에 실패했습니다.'
+                    });
+                  }
+
+                  res.status(201).json({
+                    success: true,
+                    message: '예매가 완료되었습니다.',
+                    booking_no: result.insertId,
+                    ticket_no: ticketResult[0]?.ticket_no,
+                    screening_no,
+                    seat_no: uniqueSeats.join(',')
+                  });
+                }
+              );
+            }
+          );
+        }
+      );
+    }
+  );
+});
+
+// ==================================================
+// 로그인한 회원의 예매 내역 조회
+// ==================================================
+
+app.get('/bookings/:user_id', (req, res) => {
+  const { user_id } = req.params;
+
+  const sql = `
+    SELECT
+      b.booking_no,
+      b.ticket_no,
+      b.people_count,
+      b.seat_no,
+      b.user_id,
+
+      DATE_FORMAT(
+        s.screening_date,
+        '%Y-%m-%d'
+      ) AS screening_date,
+
+      TIME_FORMAT(
+        s.screening_time,
+        '%H:%i'
+      ) AS screening_time,
+
+      m.movie_title,
+      m.movie_poster,
+
+      t.theater_name,
+
+      a.auditorium_name,
+      a.auditorium_type
+
+    FROM booking b
+
+    JOIN screening s
+      ON b.screening_no = s.screening_no
+
+    JOIN movie m
+      ON s.movie_no = m.no
+
+    JOIN auditorium a
+      ON s.auditorium_no = a.auditorium_no
+
+    JOIN theater t
+      ON a.theater_no = t.theater_no
+
+    WHERE b.user_id = ?
+
+    ORDER BY b.booking_no DESC
+  `;
+
+  connection.query(
+    sql,
+    [user_id],
+    (err, result) => {
+      if (err) {
+        console.log('예매 내역 조회 오류 : ', err);
+        return res.status(500).json({
+          message: '예매 내역 조회 실패'
+        });
+      }
+
+      res.json(result);
+    }
+  );
+});
+
+// ==================================================
+// 메인 화면: 영화별 실관람평, 누적관객수 (movie_stats 테이블)
+// /movie/:no 보다 위에 있어야 함
+// ==================================================
+
+app.get('/movie/stats', (req, res) => {
+  const sql = `
+    SELECT
+      movie_no,
+      score,
+      audience
+    FROM movie_stats
+  `;
+
+  connection.query(sql, (err, result) => {
+    if (err) {
+      console.log('영화 통계 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '영화 통계 조회 실패'
+      });
+    }
+
+    res.json(result);
+  });
+});
+
+// ==================================================
+// 관리자 영화 목록
+// ==================================================
+
+app.get('/movie', (req, res) => {
+  connection.query(
+    'SELECT * FROM movie',
+    (err, result) => {
+      if (err) {
+        console.log('영화 목록 조회 오류 : ', err);
+        return res.status(500).json({
+          err: 'DB 쿼리 오류'
+        });
+      }
+
+      res.json(result);
+    }
+  );
+});
+
+// ==================================================
+// 지역 및 극장 목록
+// ==================================================
+
+app.get('/theater', (req, res) => {
+  const regionSql = `
+    SELECT region_no, region_name
+    FROM region
+    ORDER BY region_no
+  `;
+
+  const theaterSql = `
+    SELECT
+      theater_no,
+      region_no,
+      theater_name,
+      theater_address,
+      theater_tel
+    FROM theater
+    ORDER BY region_no, theater_no
+  `;
+
+  connection.query(regionSql, (err, regions) => {
+    if (err) {
+      console.log('지역 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '지역 조회 실패'
+      });
+    }
+
+    connection.query(theaterSql, (err, theaters) => {
+      if (err) {
+        console.log('극장 조회 오류 : ', err);
+        return res.status(500).json({
+          message: '극장 조회 실패'
+        });
+      }
+
+      res.json({
+        regions,
+        theaters
+      });
+    });
+  });
+});
+
+// 선택한 극장의 상영관 목록
+app.get('/theater/:theater_no/auditorium', (req, res) => {
+  const { theater_no } = req.params;
+
+  const sql = `
+    SELECT
+      auditorium_no,
+      theater_no,
+      auditorium_name,
+      auditorium_type
+    FROM auditorium
+    WHERE theater_no = ?
+    ORDER BY auditorium_no
+  `;
+
+  connection.query(sql, [theater_no], (err, result) => {
+    if (err) {
+      console.log('상영관 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '상영관 조회 실패'
+      });
+    }
+
+    res.json(result);
+  });
+});
+
+// ==================================================
+// 영화 등록 및 상영 일정 등록
+// ==================================================
+
+app.post('/movie', (req, res) => {
+  const {
+    title,
+    plot,
+    releaseDate,
+    rating,
+    posterName,
+    selectedAuditoriums,
+    selectedDates,
+    selectedTimes
+  } = req.body;
+
+  if (
+    !title ||
+    !posterName ||
+    !Array.isArray(selectedAuditoriums) ||
+    !Array.isArray(selectedDates) ||
+    !Array.isArray(selectedTimes) ||
+    selectedAuditoriums.length === 0 ||
+    selectedDates.length === 0 ||
+    selectedTimes.length === 0
+  ) {
+    return res.status(400).json({
+      message: '필수 입력값을 확인해주세요.'
+    });
+  }
+
+  const uniqueAuditoriums = [
+    ...new Set(selectedAuditoriums.map(Number))
+  ];
+
+  const movieSql = `
+    INSERT INTO movie (
+      movie_title,
+      movie_poster,
+      movie_synopsis,
+      movie_rating,
+      movie_release
+    )
+    VALUES (?, ?, ?, ?, ?)
+  `;
+
+  connection.beginTransaction((err) => {
+    if (err) {
+      console.log(err);
+      return res.status(500).json({
+        message: '트랜잭션 시작 실패'
+      });
+    }
+
+    connection.query(
+      movieSql,
+      [
+        title,
+        posterName,
+        plot || null,
+        rating || null,
+        releaseDate || null
+      ],
+      (err, movieResult) => {
+        if (err) {
+          return connection.rollback(() => {
+            console.log('영화 등록 오류 : ', err);
+            res.status(500).json({
+              message: '영화 등록 실패'
+            });
+          });
+        }
+
+        const movieNo = movieResult.insertId;
+
+        const auditoriumSql = `
+          SELECT auditorium_no
+          FROM auditorium
+          WHERE auditorium_no IN (?)
+        `;
+
+        connection.query(
+          auditoriumSql,
+          [uniqueAuditoriums],
+          (err, auditoriumResult) => {
+            if (err) {
+              return connection.rollback(() => {
+                console.log(err);
+                res.status(500).json({
+                  message: '상영관 확인 실패'
+                });
+              });
+            }
+
+            if (
+              auditoriumResult.length !== uniqueAuditoriums.length
+            ) {
+              return connection.rollback(() => {
+                res.status(400).json({
+                  message: '잘못된 상영관이 선택되었습니다.'
+                });
+              });
+            }
+
+            const screeningValues = [];
+
+            uniqueAuditoriums.forEach((auditoriumNo) => {
+              selectedDates.forEach((date) => {
+                selectedTimes.forEach((time) => {
+                  screeningValues.push([
+                    auditoriumNo,
+                    movieNo,
+                    time,
+                    date
+                  ]);
+                });
+              });
+            });
+
+            const screeningSql = `
+              INSERT INTO screening (
+                auditorium_no,
+                movie_no,
+                screening_time,
+                screening_date
+              )
+              VALUES ?
+            `;
+
+            connection.query(
+              screeningSql,
+              [screeningValues],
+              (err, screeningResult) => {
+                if (err) {
+                  return connection.rollback(() => {
+                    console.log(err);
+                    res.status(500).json({
+                      message: '상영 일정 등록 실패'
+                    });
+                  });
+                }
+
+                connection.commit((err) => {
+                  if (err) {
+                    return connection.rollback(() => {
+                      console.log(err);
+                      res.status(500).json({
+                        message: '등록 내용 저장 실패'
+                      });
+                    });
+                  }
+
+                  res.status(201).json({
+                    message: '영화 등록 성공',
+                    movieNo,
+                    screeningCount: screeningResult.affectedRows
+                  });
+                });
+              }
+            );
+          }
+        );
+      }
+    );
+  });
+});
+
+// ==================================================
+// 영화 상세 정보 조회
+// ==================================================
+
+app.get('/movie/:no', (req, res) => {
+  const { no } = req.params;
+
+  const movieSql = `
+    SELECT *
+    FROM movie
+    WHERE no = ?
+  `;
+
+  connection.query(movieSql, [no], (err, movieResult) => {
+    if (err) {
+      console.log('영화 조회 오류 : ', err);
+      return res.status(500).json({
+        message: '영화 조회 실패'
+      });
+    }
+
+    if (movieResult.length === 0) {
+      return res.status(404).json({
+        message: '해당 영화를 찾을 수 없습니다.'
+      });
+    }
+
+    const movie = movieResult[0];
+
+    const screeningSql = `
+      SELECT DISTINCT
+        s.auditorium_no,
+        a.theater_no,
+        DATE_FORMAT(
+          s.screening_date,
+          '%Y-%m-%d'
+        ) AS screening_date,
+        TIME_FORMAT(
+          s.screening_time,
+          '%H:%i'
+        ) AS screening_time
+      FROM screening s
+      JOIN auditorium a
+        ON s.auditorium_no = a.auditorium_no
+      WHERE s.movie_no = ?
+      ORDER BY s.screening_date, s.screening_time
+    `;
+
+    connection.query(
+      screeningSql,
+      [no],
+      (err, screeningResult) => {
+        if (err) {
+          console.log('상영 일정 조회 오류 : ', err);
+          return res.status(500).json({
+            message: '상영 일정 조회 실패'
+          });
+        }
+
+        const selectedTheaters = [
+          ...new Set(
+            screeningResult.map(item => Number(item.theater_no))
+          )
+        ];
+
+        const selectedAuditoriums = [
+          ...new Set(
+            screeningResult.map(item => Number(item.auditorium_no))
+          )
+        ];
+
+        const selectedDates = [
+          ...new Set(
+            screeningResult.map(item => item.screening_date)
+          )
+        ];
+
+        const selectedTimes = [
+          ...new Set(
+            screeningResult.map(item => item.screening_time)
+          )
+        ];
+
+        res.json({
+          movie: {
+            ...movie,
+            selectedTheaters,
+            selectedAuditoriums,
+            selectedDates,
+            selectedTimes
+          }
+        });
+      }
+    );
+  });
+});
+
+// ==================================================
+// 영화 수정 및 상영 일정 수정
+// ==================================================
+
+app.put('/movie/:no', (req, res) => {
+  const { no } = req.params;
+
+  const {
+    title,
+    plot,
+    releaseDate,
+    rating,
+    posterName,
+    selectedAuditoriums,
+    selectedDates,
+    selectedTimes
+  } = req.body;
+
+  if (
+    !title ||
+    !posterName ||
+    !Array.isArray(selectedAuditoriums) ||
+    !Array.isArray(selectedDates) ||
+    !Array.isArray(selectedTimes) ||
+    selectedAuditoriums.length === 0 ||
+    selectedDates.length === 0 ||
+    selectedTimes.length === 0
+  ) {
+    return res.status(400).json({
+      message: '필수 입력값을 확인해주세요.'
+    });
+  }
+
+  const uniqueAuditoriums = [
+    ...new Set(selectedAuditoriums.map(Number))
+  ];
+
+  const movieSql = `
+    UPDATE movie
+    SET
+      movie_title = ?,
+      movie_poster = ?,
+      movie_synopsis = ?,
+      movie_rating = ?,
+      movie_release = ?
+    WHERE no = ?
+  `;
+
+  connection.beginTransaction((err) => {
+    if (err) {
+      console.log(err);
+      return res.status(500).json({
+        message: '수정 작업 시작 실패'
+      });
+    }
+
+    connection.query(
+      movieSql,
+      [
+        title,
+        posterName,
+        plot || null,
+        rating || null,
+        releaseDate || null,
+        no
+      ],
+      (err, result) => {
+        if (err) {
+          return connection.rollback(() => {
+            console.log(err);
+            res.status(500).json({
+              message: '영화 정보 수정 실패'
+            });
+          });
+        }
+
+        if (result.affectedRows === 0) {
+          return connection.rollback(() => {
+            res.status(404).json({
+              message: '수정할 영화를 찾을 수 없습니다.'
+            });
+          });
+        }
+
+        const auditoriumSql = `
+          SELECT auditorium_no
+          FROM auditorium
+          WHERE auditorium_no IN (?)
+        `;
+
+        connection.query(
+          auditoriumSql,
+          [uniqueAuditoriums],
+          (err, auditoriumResult) => {
+            if (err) {
+              return connection.rollback(() => {
+                console.log(err);
+                res.status(500).json({
+                  message: '상영관 확인 실패'
+                });
+              });
+            }
+
+            if (
+              auditoriumResult.length !== uniqueAuditoriums.length
+            ) {
+              return connection.rollback(() => {
+                res.status(400).json({
+                  message: '잘못된 상영관이 선택되었습니다.'
+                });
+              });
+            }
+
+            connection.query(
+              'DELETE FROM screening WHERE movie_no = ?',
+              [no],
+              (err) => {
+                if (err) {
+                  return connection.rollback(() => {
+                    console.log(err);
+                    res.status(500).json({
+                      message: '기존 상영 일정 삭제 실패'
+                    });
+                  });
+                }
+
+                const screeningValues = [];
+
+                uniqueAuditoriums.forEach((auditoriumNo) => {
+                  selectedDates.forEach((date) => {
+                    selectedTimes.forEach((time) => {
+                      screeningValues.push([
+                        auditoriumNo,
+                        no,
+                        time,
+                        date
+                      ]);
+                    });
+                  });
+                });
+
+                const screeningSql = `
+                  INSERT INTO screening (
+                    auditorium_no,
+                    movie_no,
+                    screening_time,
+                    screening_date
+                  )
+                  VALUES ?
+                `;
+
+                connection.query(
+                  screeningSql,
+                  [screeningValues],
+                  (err, screeningResult) => {
+                    if (err) {
+                      return connection.rollback(() => {
+                        console.log(err);
+                        res.status(500).json({
+                          message: '새 상영 일정 등록 실패'
+                        });
+                      });
+                    }
+
+                    connection.commit((err) => {
+                      if (err) {
+                        return connection.rollback(() => {
+                          console.log(err);
+                          res.status(500).json({
+                            message: '수정 내용 저장 실패'
+                          });
+                        });
+                      }
+
+                      res.json({
+                        success: true,
+                        message: '영화 수정 성공',
+                        movieNo: no,
+                        screeningCount: screeningResult.affectedRows
+                      });
+                    });
+                  }
+                );
+              }
+            );
+          }
+        );
+      }
+    );
+  });
+});
+// ==================================================
+// 영화 삭제
+// ==================================================
+
+app.delete('/movie/:no', (req, res) => {
+  const { no } = req.params;
+
+  // 트랜잭션 시작
+  connection.beginTransaction((err) => {
+    if (err) {
+      console.log('영화 삭제 트랜잭션 오류:', err);
+      return res.status(500).json({
+        message: '영화 삭제 작업을 시작할 수 없습니다.'
+      });
+    }
+
+    // 1. 영화 존재 여부 확인
+    connection.query(
+      'SELECT no FROM movie WHERE no = ?',
+      [no],
+      (err, movieResult) => {
+        if (err) {
+          return connection.rollback(() => {
+            console.log(err);
+            res.status(500).json({
+              message: '영화 조회 실패'
+            });
+          });
+        }
+
+        if (movieResult.length === 0) {
+          return connection.rollback(() => {
+            res.status(404).json({
+              message: '삭제할 영화를 찾을 수 없습니다.'
+            });
+          });
+        }
+
+        // 2. 해당 영화의 예매 내역 확인
+        const bookingSql = `
+          SELECT b.booking_no
+          FROM booking b
+          JOIN screening s
+            ON b.screening_no = s.screening_no
+          WHERE s.movie_no = ?
+          LIMIT 1
+        `;
+
+        connection.query(
+          bookingSql,
+          [no],
+          (err, bookingResult) => {
+            if (err) {
+              return connection.rollback(() => {
+                console.log(err);
+                res.status(500).json({
+                  message: '예매 내역 확인 실패'
+                });
+              });
+            }
+
+            // 예매 내역이 있으면 삭제하지 않음
+            if (bookingResult.length > 0) {
+              return connection.rollback(() => {
+                res.status(400).json({
+                  message: '예매 내역이 존재하여 영화를 삭제할 수 없습니다.'
+                });
+              });
+            }
+
+            // 3. 영화 통계 삭제
+            connection.query(
+              'DELETE FROM movie_stats WHERE movie_no = ?',
+              [no],
+              (err) => {
+                if (err) {
+                  return connection.rollback(() => {
+                    console.log(err);
+                    res.status(500).json({
+                      message: '영화 통계 삭제 실패'
+                    });
+                  });
+                }
+
+                // 4. 상영 일정 삭제
+                connection.query(
+                  'DELETE FROM screening WHERE movie_no = ?',
+                  [no],
+                  (err) => {
+                    if (err) {
+                      return connection.rollback(() => {
+                        console.log(err);
+                        res.status(500).json({
+                          message: '상영 일정 삭제 실패'
+                        });
+                      });
+                    }
+
+                    // 5. 영화 삭제
+                    connection.query(
+                      'DELETE FROM movie WHERE no = ?',
+                      [no],
+                      (err, result) => {
+                        if (err) {
+                          return connection.rollback(() => {
+                            console.log(err);
+                            res.status(500).json({
+                              message: '영화 삭제 실패'
+                            });
+                          });
+                        }
+
+                        // 6. 삭제 완료
+                        connection.commit((err) => {
+                          if (err) {
+                            return connection.rollback(() => {
+                              console.log(err);
+                              res.status(500).json({
+                                message: '영화 삭제 저장 실패'
+                              });
+                            });
+                          }
+
+                          res.json({
+                            success: true,
+                            message: '영화가 삭제되었습니다.'
+                          });
+                        });
+                      }
+                    );
+                  }
+                );
+              }
+            );
+          }
+        );
+      }
+    );
+  });
+});
+// ==================================================
+// 극장 관리
+// ==================================================
+
+// 극장 등록
+app.post('/theater', (req, res) => {
+  const {
+    region_no,
+    theater_name,
+    theater_address,
+    theater_tel
+  } = req.body;
+
+  if (
+    !region_no ||
+    !theater_name ||
+    !theater_address ||
+    !theater_tel
+  ) {
+    return res.status(400).json({
+      error: '필수 입력사항이 입력되지 않았습니다.'
+    });
   }
 
   connection.query(
-    `insert into question (name, phone, email, content) values (?, ?, ?, ?)`,
-    [name, phone, email, content],
-    (err, result) => {
-      if(err){
-        console.log('DB 입력 오류 : ', err);
-        res.status(400).json({error: '문의사항 글 등록 실패'});
-        return;
+    `INSERT INTO theater
+    (region_no, theater_name, theater_address, theater_tel)
+    VALUES (?, ?, ?, ?)`,
+    [
+      region_no,
+      theater_name,
+      theater_address,
+      theater_tel
+    ],
+    (err) => {
+      if (err) {
+        console.log('극장 등록 오류 : ', err);
+        return res.status(500).json({
+          error: '등록이 완료되지 못했습니다.'
+        });
       }
-      res.send('문의사항 등록완료');
-    }
-  )
-})
 
-app.get('/api/question', (req,res) => {
+      res.json({
+        success: true
+      });
+    }
+  );
+});
+
+// 극장 수정
+app.put('/theater/:id', (req, res) => {
+  const { region_no, theater_name, theater_address, theater_tel } = req.body;
+  const { id } = req.params;
+
+  if (
+    !region_no ||
+    !theater_name ||
+    !theater_address ||
+    !theater_tel
+  ) {
+    return res.status(400).json({
+      error: '필수 입력사항이 입력되지 않았습니다.'
+    });
+  }
 
   connection.query(
-    'select * from question order by id desc',
-    (err, result) => {
-      if(err){
-        console.log('쿼리문 오류', err)
-        res.status(500).json({err : '쿼리문 오류'})
-        return
+    `UPDATE theater
+     SET region_no = ?,
+         theater_name = ?,
+         theater_address = ?,
+         theater_tel = ?
+     WHERE theater_no = ?`,
+    [
+      region_no,
+      theater_name,
+      theater_address,
+      theater_tel,
+      id
+    ],
+    (err) => {
+      if (err) {
+        console.log('극장 수정 오류 : ', err);
+        return res.status(500).json({
+          error: '수정이 완료되지 못했습니다.'
+        });
       }
-      res.json(result)
+
+      res.json({
+        success: true
+      });
     }
-  )
-})
+  );
+});
+
+// 극장 삭제
+app.delete('/theater/:id', (req, res) => {
+  const { id } = req.params;
+
+  connection.query(
+    'DELETE FROM theater WHERE theater_no = ?',
+    [id],
+    (err) => {
+      if (err) {
+        console.log('극장 삭제 오류 : ', err);
+        return res.status(500).json({
+          error: '삭제가 안되었습니다.'
+        });
+      }
+
+      res.json({
+        success: '삭제가 완료되었습니다.'
+      });
+    }
+  );
+});
+
+// 예약된 좌석 조회
+app.get('/bookings/seats/:screening_no', (req, res) => {
+  const { screening_no } = req.params;
+
+  const sql = `
+    SELECT seat_no
+    FROM booking
+    WHERE screening_no = ?
+  `;
+
+  connection.query(sql, [screening_no], (err, result) => {
+    if (err) {
+      console.error('예약 좌석 조회 실패:', err);
+      return res.status(500).json({
+        message: '예약 좌석 조회 실패'
+      });
+    }
+
+    // A1,B1,H2 형태의 좌석 데이터를 배열로 변환
+    const reservedSeats = result
+      .flatMap((item) => item.seat_no.split(','))
+      .map((seat) => seat.trim());
+
+    res.json(reservedSeats);
+  });
+});
+
+
+// 예매 취소
+app.delete('/bookings/:booking_no', (req, res) => {
+  const { booking_no } = req.params;
+  const { user_id } = req.body;
+
+  // 회원 아이디 확인
+  if (!user_id) {
+    return res.status(400).json({
+      success: false,
+      message: '로그인이 필요합니다.'
+    });
+  }
+
+  // 해당 회원의 예매 내역만 삭제
+  const sql = `
+    DELETE FROM booking
+    WHERE booking_no = ?
+    AND user_id = ?
+  `;
+
+  connection.query(
+    sql,
+    [booking_no, user_id],
+    (err, result) => {
+      if (err) {
+        console.error('예매 취소 오류:', err);
+
+        return res.status(500).json({
+          success: false,
+          message: '예매 취소 중 오류가 발생했습니다.'
+        });
+      }
+
+      // 삭제된 예매가 없는 경우
+      if (result.affectedRows === 0) {
+        return res.status(404).json({
+          success: false,
+          message: '예매 내역을 찾을 수 없습니다.'
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: '예매가 취소되었습니다.'
+      });
+    }
+  );
+});
+
+
+// ==================================================
+// 서버 실행
+// ==================================================
+
+app.listen(port, () => {
+  console.log(`Listening on port ${port}`);
+});
+
